@@ -23,3 +23,16 @@ exports.soloAdmin = (req, res, next) => {
     }
     next();
 };
+
+// Middleware para verificar roles específicos
+exports.checkRole = (rolesPermitidos) => {
+    return (req, res, next) => {
+        // req.usuario viene del middleware verificarToken
+        if (!req.usuario || !rolesPermitidos.includes(req.usuario.rol)) {
+            return res.status(403).json({ 
+                error: `Acceso denegado. Se requiere uno de los siguientes roles: ${rolesPermitidos.join(', ')}` 
+            });
+        }
+        next();
+    };
+};

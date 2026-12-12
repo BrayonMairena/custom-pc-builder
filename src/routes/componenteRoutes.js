@@ -1,25 +1,45 @@
 const express = require('express');
 const router = express.Router();
 const componenteController = require('../controllers/componenteController');
+const { checkRole } = require('../middlewares/authMiddleware');
 
 /**
  * @swagger
  * tags:
  *   name: Componentes
- *   description: Gestión del inventario de partes de PC
+ *   description: Catálogo de piezas y gestión de inventario
  */
+
+/**
+ * @swagger
+ * /api/componentes/catalogo:
+ *   get:
+ *     summary: Catálogo de piezas para clientes (Solo muestra piezas con stock disponible)
+ *     tags: [Componentes]
+ *     responses:
+ *       200:
+ *         description: Lista de piezas disponibles para armar PCs
+ *       401:
+ *         description: No autorizado
+ *       403:
+ *         description: Prohibido (Requiere rol de usuario)
+ */
+// Esta ruta debe ir ANTES de /:id para que Express no confunda "catalogo" con un ID
+router.get('/catalogo', checkRole(['CLIENTE', 'VENDEDOR', 'GERENTE', 'ADMIN']), componenteController.getCatalogo);
 
 /**
  * @swagger
  * /api/componentes:
  *   get:
- *     summary: Obtiene todos los componentes
+ *     summary: Obtiene todos los componentes (Inventario completo)
  *     tags: [Componentes]
  *     responses:
  *       200:
  *         description: Lista de componentes exitosa
+ *       401:
+ *         description: No autorizado
  *   post:
- *     summary: Crea un nuevo componente
+ *     summary: Crea un nuevo componente (Solo Admin/Gerente)
  *     tags: [Componentes]
  *     requestBody:
  *       required: true
@@ -55,11 +75,11 @@ const componenteController = require('../controllers/componenteController');
  *     responses:
  *       201:
  *         description: Componente creado exitosamente
- *       400:
- *         description: Datos inválidos
+ *       403:
+ *         description: Prohibido (No tiene el rol adecuado)
  */
-router.get('/', componenteController.getAll);
-router.post('/', componenteController.create);
+router.get('/', checkRole(['VENDEDOR', 'GERENTE', 'ADMIN']), componenteController.getAll);
+router.post('/', checkRole(['ADMIN', 'GERENTE']), componenteController.create);
 
 /**
  * @swagger
@@ -79,7 +99,7 @@ router.post('/', componenteController.create);
  *       404:
  *         description: Componente no encontrado
  *   put:
- *     summary: Actualiza un componente
+ *     summary: Actualiza un componente (Solo Admin/Gerente)
  *     tags: [Componentes]
  *     parameters:
  *       - in: path
@@ -103,8 +123,10 @@ router.post('/', componenteController.create);
  *     responses:
  *       200:
  *         description: Componente actualizado
+ *       403:
+ *         description: Prohibido (No tiene el rol adecuado)
  *   delete:
- *     summary: Elimina un componente
+ *     summary: Elimina un componente (Solo Admin/Gerente)
  *     tags: [Componentes]
  *     parameters:
  *       - in: path
@@ -115,9 +137,11 @@ router.post('/', componenteController.create);
  *     responses:
  *       200:
  *         description: Componente eliminado
+ *       403:
+ *         description: Prohibido (No tiene el rol adecuado)
  */
-router.get('/:id', componenteController.getById);
-router.put('/:id', componenteController.update);
-router.delete('/:id', componenteController.delete);
+router.get('/:id', checkRole(['VENDEDOR', 'GERENTE', 'ADMIN']), componenteController.getById);
+router.put('/:id', checkRole(['ADMIN', 'GERENTE']), componenteController.update);
+router.delete('/:id', checkRole(['ADMIN', 'GERENTE']), componenteController.delete);
 
 module.exports = router;

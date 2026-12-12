@@ -68,3 +68,36 @@ exports.delete = async (req, res) => {
         res.status(500).json({ error: 'Error al eliminar componente' });
     }
 };
+
+
+// Catálogo exclusivo para clientes (solo muestra piezas con stock)
+exports.getCatalogo = async (req, res) => {
+    try {
+        const catalogo = await prisma.componente.findMany({
+            where: {
+                stock: {
+                    gt: 0 // gt significa "greater than" (mayor que 0)
+                }
+            },
+            select: {
+                id: true,
+                nombre: true,
+                tipo: true,
+                marca: true,
+                precio: true
+                // Ocultamos el stock exacto y el proveedor por seguridad
+            }
+        });
+        
+        // Convertimos los precios a número para que el JSON se vea limpio
+        const respuesta = catalogo.map(c => ({ ...c, precio: Number(c.precio) }));
+        
+        res.status(200).json({
+            mensaje: "Catálogo de piezas disponibles",
+            totalPiezas: respuesta.length,
+            piezas: respuesta
+        });
+    } catch (error) {
+        res.status(500).json({ error: 'Error al obtener el catálogo' });
+    }
+};

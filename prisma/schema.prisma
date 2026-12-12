@@ -36,18 +36,23 @@ model Cliente {
 }
 
 model Armado {
-  id             Int             @id @default(autoincrement())
-  numeroFactura  String          @unique
-  nombre         String
-  fecha          DateTime        @default(now())
-  subtotal       Decimal         @default(0) @db.Decimal(10, 2)
-  impuesto       Decimal         @default(0) @db.Decimal(10, 2)
-  total          Decimal         @default(0) @db.Decimal(10, 2)
-  estadoPago     String          @default("Pendiente")
-  metodoPago     String?
-  clienteId      Int
-  cliente        Cliente         @relation(fields: [clienteId], references: [id])
-  detalles       DetalleArmado[]
+  id              Int             @id @default(autoincrement())
+  numeroFactura   String?         @unique // Opcional hasta que se facture
+  nombre          String
+  fecha           DateTime        @default(now())
+  subtotal        Decimal         @default(0) @db.Decimal(10, 2)
+  impuesto        Decimal         @default(0) @db.Decimal(10, 2)
+  total           Decimal         @default(0) @db.Decimal(10, 2)
+  estadoSolicitud String          @default("SOLICITADO") // SOLICITADO, RECEPCIONADO, FACTURADO
+  metodoPago      String?
+  
+  // CAMPOS NUEVOS PARA LA ENTREGA DE FACTURA
+  metodoEntrega   String          @default("EMAIL") // "EMAIL" o "SMS"
+  contactoEntrega String?         // Correo o número de teléfono
+
+  clienteId       Int
+  cliente         Cliente         @relation(fields: [clienteId], references: [id])
+  detalles        DetalleArmado[]  
 }
 
 model DetalleArmado {
@@ -63,7 +68,7 @@ model Usuario {
   id        Int      @id @default(autoincrement())
   nombre    String
   email     String   @unique
-  password  String   // Aquí se guardará el hash, nunca la contraseña plana
-  rol       String   @default("VENDEDOR") // Roles: ADMIN, VENDEDOR
+  password  String   
+  rol       String   @default("CLIENTE") // Roles: ADMIN, GERENTE, VENDEDOR, CLIENTE
   createdAt DateTime @default(now())
 }

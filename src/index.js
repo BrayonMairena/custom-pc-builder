@@ -7,6 +7,23 @@ const swaggerUi = require('swagger-ui-express');
 dotenv.config();
 
 const app = express();
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+
+// 1. Helmet: Oculta cabeceras de seguridad y protege contra ataques comunes
+app.use(helmet());
+
+// 2. Rate Limit: Bloquea a quien intente adivinar contraseñas
+const loginLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutos
+    max: 5, // Límite de 5 intentos por IP
+    message: { error: 'Demasiados intentos de inicio de sesión. Intente de nuevo en 15 minutos.' }
+});
+
+// Aplica el límite específicamente a la ruta de login
+app.use('/api/auth/login', loginLimiter);
+
+// (Tus demás middlewares: app.use(cors()); app.use(express.json()); ...)
 const PORT = process.env.PORT || 3000;
 
 // 1. Importar Rutas y Middlewares

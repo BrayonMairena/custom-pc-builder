@@ -1,9 +1,10 @@
 const prisma = require('../lib/prisma');
 
-// 1. Crear un Armado / Factura
+// 1. Crear una Solicitud de Compra (CLIENTE)
 exports.createArmado = async (req, res) => {
     try {
-        const { nombre, clienteId, componentes } = req.body; 
+        // Recibimos los nuevos campos del cliente
+        const { nombre, clienteId, componentes, metodoEntrega, contactoEntrega } = req.body; 
 
         if (!componentes || componentes.length === 0) {
             return res.status(400).json({ error: 'Debe incluir al menos un componente' });
@@ -12,7 +13,7 @@ exports.createArmado = async (req, res) => {
         let subtotal = 0;
         const detallesData = [];
 
-        // Validar existencia, stock y calcular subtotal
+        // Validar existencia y stock
         for (let item of componentes) {
             const comp = await prisma.componente.findUnique({ where: { id: parseInt(item.componenteId) } });
             
@@ -21,7 +22,6 @@ exports.createArmado = async (req, res) => {
                 return res.status(400).json({ error: `Stock insuficiente para ${comp.nombre}. Disponible: ${comp.stock}, Solicitado: ${item.cantidad}` });
             }
 
-            // Convertimos a Number porque Prisma usa Decimal en SQL Server
             subtotal += Number(comp.precio) * item.cantidad;
             
             detallesData.push({
@@ -33,56 +33,58 @@ exports.createArmado = async (req, res) => {
         // Cálculos de la Factura (IVA 15%)
         const impuesto = subtotal * 0.15; 
         const total = subtotal + impuesto;
-        
-        // Generar un número de factura único
-        const numeroFactura = `FAC-${Date.now()}`;
 
-        // Crear el Armado/Factura en la base de datos
-        const nuevoArmado = await prisma.armado.create({
-            data: {
-                numeroFactura,
-                nombre,
-                clienteId: parseInt(clienteId),
-                subtotal: subtotal,
-                impuesto: impuesto,
-                total: total,
-                estadoPago: "Pendiente", // Nace pendiente
-                detalles: {
-                    create: detallesData
+        // TRANSACCIÓN: Todo o nada
+        const nuevoArmado = await prisma.$transaction(async (tx) => {
+            // 1. Crear la solicitud con los datos de entrega
+            const armado = await tx.armado.create({
+                data: {
+                    nombre,
+                    clienteId: parseInt(clienteId),
+                    subtotal: subtotal,
+                    impuesto: impuesto,
+                    total: total,
+                    estadoSolicitud: "SOLICITADO",
+                    metodoEntrega: metodoEntrega || "EMAIL", // Por defecto EMAIL
+                    contactoEntrega: contactoEntrega || "No especificado",
+                    detalles: {
+                        create: detallesData
+                    }
+                },
+                include: { 
+                    cliente: true,
+                    detalles: { include: { componente: true } } 
                 }
-            },
-            include: { 
-                cliente: true,
-                detalles: { include: { componente: true } } 
+            });
+
+            // 2. Descontar stock
+            for (let item of componentes) {
+                await tx.componente.update({
+                    where: { id: parseInt(item.componenteId) },
+                    data: { stock: { decrement: parseInt(item.cantidad) } }
+                });
             }
+
+            return armado;
         });
 
-        // Descontar stock
-        for (let item of componentes) {
-            await prisma.componente.update({
-                where: { id: parseInt(item.componenteId) },
-                data: { stock: { decrement: parseInt(item.cantidad) } }
-            });
-        }
-
         res.status(201).json({ 
-            mensaje: 'Factura generada y stock actualizado', 
+            mensaje: 'Solicitud de compra generada y stock actualizado correctamente', 
             factura: { ...nuevoArmado, subtotal: Number(nuevoArmado.subtotal), impuesto: Number(nuevoArmado.impuesto), total: Number(nuevoArmado.total) }
         });
 
     } catch (error) {
         console.error(error);
-        res.status(500).json({ error: 'Error interno al crear el armado' });
+        res.status(500).json({ error: 'Error interno al crear el armado (Transacción revertida)' });
     }
 };
 
-// 2. Obtener todas las facturas/armados
+// 2. Obtener todas las solicitudes/facturas
 exports.getAllArmados = async (req, res) => {
     try {
         const armados = await prisma.armado.findMany({
             include: { cliente: true, detalles: { include: { componente: true } } }
         });
-        // Limpiamos los decimales para que el JSON se vea bien
         const respuesta = armados.map(a => ({ 
             ...a, 
             subtotal: Number(a.subtotal), 
@@ -95,7 +97,7 @@ exports.getAllArmados = async (req, res) => {
     }
 };
 
-// 3. Obtener una factura por ID
+// 3. Obtener una solicitud por ID
 exports.getArmadoById = async (req, res) => {
     try {
         const { id } = req.params;
@@ -115,30 +117,64 @@ exports.getArmadoById = async (req, res) => {
     }
 };
 
-// 4. Procesar el pago de la factura
-exports.pagarArmado = async (req, res) => {
+// 4. VENDEDOR/GERENTE - Recepcionar la solicitud
+exports.recepcionarSolicitud = async (req, res) => {
     try {
         const { id } = req.params;
-        const { metodoPago } = req.body; // Ej: "Tarjeta", "Efectivo"
+        
+        const armado = await prisma.armado.findUnique({ where: { id: parseInt(id) } });
+        if (!armado) return res.status(404).json({ error: 'Solicitud no encontrada' });
+        if (armado.estadoSolicitud !== 'SOLICITADO') {
+            return res.status(400).json({ error: 'La solicitud ya fue procesada o facturada' });
+        }
 
-        const armadoPagado = await prisma.armado.update({
+        const actualizado = await prisma.armado.update({
+            where: { id: parseInt(id) },
+            data: { estadoSolicitud: 'RECEPCIONADO' }
+        });
+
+        res.status(200).json({ mensaje: 'Solicitud recepcionada correctamente', armado: actualizado });
+    } catch (error) {
+        res.status(500).json({ error: 'Error al recepcionar la solicitud' });
+    }
+};
+
+// 5. VENDEDOR/GERENTE - Generar Factura Final (Y simular envío)
+exports.facturarSolicitud = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { metodoPago } = req.body;
+
+        const armado = await prisma.armado.findUnique({ where: { id: parseInt(id) } });
+        if (!armado) return res.status(404).json({ error: 'Solicitud no encontrada' });
+        if (armado.estadoSolicitud !== 'RECEPCIONADO') {
+            return res.status(400).json({ error: 'La solicitud debe ser recepcionada antes de facturar' });
+        }
+
+        const numeroFactura = `FAC-${Date.now()}`;
+
+        const facturado = await prisma.armado.update({
             where: { id: parseInt(id) },
             data: { 
-                estadoPago: "Pagado",
+                estadoSolicitud: 'FACTURADO',
+                numeroFactura: numeroFactura,
                 metodoPago: metodoPago || "Efectivo"
             }
         });
 
+        // SIMULACIÓN DE ENVÍO DE FACTURA
+        if (facturado.metodoEntrega === "SMS") {
+            console.log(`\n [SMS ENVIADO] Factura ${numeroFactura} enviada al celular: ${facturado.contactoEntrega}\n`);
+        } else {
+            console.log(`\n [EMAIL ENVIADO] Factura ${numeroFactura} enviada al correo: ${facturado.contactoEntrega}\n`);
+        }
+
         res.status(200).json({ 
-            mensaje: 'Pago procesado exitosamente', 
-            factura: { 
-                ...armadoPagado, 
-                subtotal: Number(armadoPagado.subtotal), 
-                impuesto: Number(armadoPagado.impuesto), 
-                total: Number(armadoPagado.total) 
-            } 
+            mensaje: `Factura generada exitosamente y enviada por ${facturado.metodoEntrega}`, 
+            factura: facturado 
         });
     } catch (error) {
-        res.status(500).json({ error: 'Error al procesar el pago' });
+        console.error(error);
+        res.status(500).json({ error: 'Error al facturar la solicitud' });
     }
 };

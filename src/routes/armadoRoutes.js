@@ -1,25 +1,20 @@
 const express = require('express');
 const router = express.Router();
 const armadoController = require('../controllers/armadoController');
+const { checkRole } = require('../middlewares/authMiddleware');
 
 /**
  * @swagger
  * tags:
  *   name: Armados
- *   description: Gestión de ensamblaje de PCs personalizadas y Facturación
+ *   description: Flujo de Solicitudes y Facturación
  */
 
 /**
  * @swagger
  * /api/armados:
- *   get:
- *     summary: Obtiene todas las facturas/armados
- *     tags: [Armados]
- *     responses:
- *       200:
- *         description: Lista de facturas exitosa
  *   post:
- *     summary: Crea una nueva factura (armado), descuenta stock y calcula IVA
+ *     summary: CLIENTE - Genera una solicitud de compra (Arma equipo)
  *     tags: [Armados]
  *     requestBody:
  *       required: true
@@ -27,17 +22,20 @@ const armadoController = require('../controllers/armadoController');
  *         application/json:
  *           schema:
  *             type: object
- *             required:
- *               - nombre
- *               - clienteId
- *               - componentes
  *             properties:
  *               nombre:
  *                 type: string
- *                 example: "PC Gamer de Juan"
+ *                 example: "PC Gamer de Cliente"
  *               clienteId:
  *                 type: integer
  *                 example: 1
+ *               metodoEntrega:
+ *                 type: string
+ *                 enum: [EMAIL, SMS]
+ *                 example: "SMS"
+ *               contactoEntrega:
+ *                 type: string
+ *                 example: "8888-7777"
  *               componentes:
  *                 type: array
  *                 items:
@@ -51,18 +49,16 @@ const armadoController = require('../controllers/armadoController');
  *                       example: 1
  *     responses:
  *       201:
- *         description: Factura generada, stock actualizado y totales calculados
- *       400:
- *         description: Stock insuficiente o datos inválidos
+ *         description: Solicitud generada
  */
-router.get('/', armadoController.getAllArmados);
-router.post('/', armadoController.createArmado);
+// Solo CLIENTE y ADMIN pueden generar la solicitud
+router.post('/', checkRole(['CLIENTE', 'ADMIN']), armadoController.createArmado);
 
 /**
  * @swagger
- * /api/armados/{id}:
- *   get:
- *     summary: Obtiene una factura por ID
+ * /api/armados/{id}/recepcionar:
+ *   put:
+ *     summary: VENDEDOR/GERENTE - Recepciona la solicitud del cliente
  *     tags: [Armados]
  *     parameters:
  *       - in: path
@@ -72,17 +68,16 @@ router.post('/', armadoController.createArmado);
  *           type: integer
  *     responses:
  *       200:
- *         description: Factura encontrada
- *       404:
- *         description: Factura no encontrada
+ *         description: Solicitud recepcionada
  */
-router.get('/:id', armadoController.getArmadoById);
+// Solo VENDEDOR, GERENTE y ADMIN pueden recepcionar
+router.put('/:id/recepcionar', checkRole(['VENDEDOR', 'GERENTE', 'ADMIN']), armadoController.recepcionarSolicitud);
 
 /**
  * @swagger
- * /api/armados/{id}/pagar:
+ * /api/armados/{id}/facturar:
  *   put:
- *     summary: Procesa el pago de una factura de armado
+ *     summary: VENDEDOR/GERENTE - Genera la factura final y la envía por EMAIL o SMS
  *     tags: [Armados]
  *     parameters:
  *       - in: path
@@ -102,10 +97,46 @@ router.get('/:id', armadoController.getArmadoById);
  *                 example: "Tarjeta de Crédito"
  *     responses:
  *       200:
- *         description: Factura pagada exitosamente
+ *         description: Factura generada y enviada
+ *       400:
+ *         description: La solicitud debe ser recepcionada antes de facturar
  *       404:
- *         description: Factura no encontrada
+ *         description: Solicitud no encontrada
  */
-router.put('/:id/pagar', armadoController.pagarArmado);
+// Solo VENDEDOR, GERENTE y ADMIN pueden facturar
+router.put('/:id/facturar', checkRole(['VENDEDOR', 'GERENTE', 'ADMIN']), armadoController.facturarSolicitud);
+
+/**
+ * @swagger
+ * /api/armados:
+ *   get:
+ *     summary: Obtiene todas las solicitudes/facturas
+ *     tags: [Armados]
+ *     responses:
+ *       200:
+ *         description: Lista de armados
+ */
+// Las rutas GET de armados pueden ser vistas por todos los roles autenticados
+router.get('/', armadoController.getAllArmados);
+
+/**
+ * @swagger
+ * /api/armados/{id}:
+ *   get:
+ *     summary: Obtiene una solicitud por ID
+ *     tags: [Armados]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: integer
+ *     responses:
+ *       200:
+ *         description: Solicitud encontrada
+ *       404:
+ *         description: Solicitud no encontrada
+ */
+router.get('/:id', armadoController.getArmadoById);
 
 module.exports = router;
