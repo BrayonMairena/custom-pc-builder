@@ -45,11 +45,9 @@ exports.createArmado = async (req, res) => {
                     impuesto: impuesto,
                     total: total,
                     estadoSolicitud: "SOLICITADO",
-                    metodoEntrega: metodoEntrega || "EMAIL", // Por defecto EMAIL
+                    metodoEntrega: metodoEntrega || "EMAIL",
                     contactoEntrega: contactoEntrega || "No especificado",
-                    detalles: {
-                        create: detallesData
-                    }
+                    detalles: { create: detallesData }
                 },
                 include: { 
                     cliente: true,
@@ -139,11 +137,24 @@ exports.recepcionarSolicitud = async (req, res) => {
     }
 };
 
-// 5. VENDEDOR/GERENTE - Generar Factura Final (Y simular envío)
+// 5. VENDEDOR/GERENTE - Generar Factura Final (Con validación de método de pago)
 exports.facturarSolicitud = async (req, res) => {
     try {
         const { id } = req.params;
         const { metodoPago } = req.body;
+
+        const metodosValidos = [
+            "Tarjeta de Crédito", 
+            "Tarjeta de Débito", 
+            "Efectivo", 
+            "Transferencia Bancaria"
+        ];
+
+        if (metodoPago && !metodosValidos.includes(metodoPago)) {
+            return res.status(400).json({ 
+                error: `Método de pago no válido. Use uno de: ${metodosValidos.join(', ')}` 
+            });
+        }
 
         const armado = await prisma.armado.findUnique({ where: { id: parseInt(id) } });
         if (!armado) return res.status(404).json({ error: 'Solicitud no encontrada' });
@@ -170,11 +181,30 @@ exports.facturarSolicitud = async (req, res) => {
         }
 
         res.status(200).json({ 
-            mensaje: `Factura generada exitosamente y enviada por ${facturado.metodoEntrega}`, 
+            mensaje: `Factura generada exitosamente (${facturado.metodoPago}) y enviada por ${facturado.metodoEntrega}`, 
             factura: facturado 
         });
     } catch (error) {
         console.error(error);
         res.status(500).json({ error: 'Error al facturar la solicitud' });
+    }
+};
+
+// 6. Obtener los métodos de pago disponibles (Público para clientes)
+exports.getMetodosPago = async (req, res) => {
+    try {
+        const metodosValidos = [
+            "Tarjeta de Crédito", 
+            "Tarjeta de Débito", 
+            "Efectivo", 
+            "Transferencia Bancaria"
+        ];
+
+        res.status(200).json({
+            mensaje: "Métodos de pago disponibles",
+            metodosPago: metodosValidos
+        });
+    } catch (error) {
+        res.status(500).json({ error: 'Error al obtener los métodos de pago' });
     }
 };

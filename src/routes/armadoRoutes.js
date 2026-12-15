@@ -12,6 +12,21 @@ const { checkRole } = require('../middlewares/authMiddleware');
 
 /**
  * @swagger
+ * /api/armados/metodos-pago:
+ *   get:
+ *     summary: Obtiene la lista de métodos de pago disponibles
+ *     tags: [Armados]
+ *     responses:
+ *       200:
+ *         description: Lista de métodos de pago válidos
+ *       401:
+ *         description: No autorizado
+ */
+// Ruta para consultar métodos de pago (antes de /:id)
+router.get('/metodos-pago', checkRole(['CLIENTE', 'VENDEDOR', 'GERENTE', 'ADMIN']), armadoController.getMetodosPago);
+
+/**
+ * @swagger
  * /api/armados:
  *   post:
  *     summary: CLIENTE - Genera una solicitud de compra (Arma equipo)
@@ -94,12 +109,13 @@ router.put('/:id/recepcionar', checkRole(['VENDEDOR', 'GERENTE', 'ADMIN']), arma
  *             properties:
  *               metodoPago:
  *                 type: string
+ *                 enum: ["Tarjeta de Crédito", "Tarjeta de Débito", "Efectivo", "Transferencia Bancaria"]
  *                 example: "Tarjeta de Crédito"
  *     responses:
  *       200:
  *         description: Factura generada y enviada
  *       400:
- *         description: La solicitud debe ser recepcionada antes de facturar
+ *         description: La solicitud debe ser recepcionada antes de facturar o método de pago inválido
  *       404:
  *         description: Solicitud no encontrada
  */
